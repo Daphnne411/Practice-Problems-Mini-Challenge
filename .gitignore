@@ -4,3 +4,4 @@
 *.secret
 node_modules/
 .DS_Store
+/HANDOFF.md
