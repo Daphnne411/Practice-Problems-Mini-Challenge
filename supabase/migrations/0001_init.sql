@@ -1,12 +1,12 @@
--- 刷题通关：账号同步初始化迁移
--- 在 Supabase 控制台 SQL Editor 中整段执行一次即可（可重复执行）。
--- 权限边界完全由 RLS 保证：每个账号只能读写 user_id = auth.uid() 的行。
--- 写入统一走 stxp_upsert_* 函数：LWW 比较与并集合并都在数据库内原子完成，
--- 因此两台设备离线并发写入同一行不会互相覆盖丢失。
--- 绝不在此文件写入任何密钥、用户数据或 service_role 配置。
+-- stxp: account sync initial migration
+-- Run this whole file once in the Supabase SQL Editor (safe to re-run).
+-- Access control is enforced by RLS: each account only reads/writes rows with user_id = auth.uid().
+-- Writes go through stxp_upsert_* functions: LWW compare and set-union merges run atomically in the database,
+-- so two devices writing the same row offline never lose each other's changes.
+-- Never put secrets, user data or service_role config in this file.
 
 -- ---------------------------------------------------------------------------
--- 1. 表结构
+-- 1. Tables
 -- ---------------------------------------------------------------------------
 
 create table if not exists public.courses (
@@ -84,7 +84,7 @@ create index if not exists progress_chapter_idx on public.progress (user_id, cou
 create index if not exists wrong_items_chapter_idx on public.wrong_items (user_id, course_id, chapter_id);
 
 -- ---------------------------------------------------------------------------
--- 2. server_updated_at 由服务端写入，避免依赖客户端时钟
+-- 2. server_updated_at is written by the server, independent of client clocks
 -- ---------------------------------------------------------------------------
 
 create or replace function public.stxp_touch_server_updated_at()
@@ -109,10 +109,10 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 3. 合并函数（纯 jsonb，确定性、可交换、幂等；与 sync-core.js 的规则一致）
+-- 3. Merge functions (pure jsonb, deterministic, commutative, idempotent; mirrors sync-core.js)
 -- ---------------------------------------------------------------------------
 
--- 3.1 章节进度：掌握并集、通关取或、最佳成绩取最大、答题次数按设备取最大后再求和
+-- 3.1 Progress: union mastery, OR cleared, max best*, per-device attempts max then sum
 create or replace function public.stxp_merge_progress(a jsonb, b jsonb)
 returns jsonb
 language plpgsql
@@ -146,7 +146,7 @@ begin
 end;
 $$;
 
--- 3.2 错题：每设备计数取较晚（同时间取次数大者）；deletedAt 取最大；只保留晚于删除时间的计数
+-- 3.2 Wrong items: per-device count keeps the later one (tie: larger n); deletedAt = max; keep counts newer than deletedAt
 create or replace function public.stxp_merge_wrong(a jsonb, b jsonb)
 returns jsonb
 language plpgsql
@@ -186,7 +186,7 @@ begin
 end;
 $$;
 
--- 3.3 译文：取 updatedAt 更大且 stem 非空者；空译文不会抹掉已有译文
+-- 3.3 Translation: keep the one with larger updatedAt and non-empty stem; empty never erases existing
 create or replace function public.stxp_merge_translation(a jsonb, b jsonb)
 returns jsonb
 language plpgsql
@@ -204,8 +204,8 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 4. 写入函数（SECURITY INVOKER：仍受 RLS 约束；user_id 一律取 auth.uid()）
---    客户端通过 PostgREST RPC 调用：POST /rest/v1/rpc/stxp_upsert_xxx  body: { "p_rows": [ ... ] }
+-- 4. Upsert functions (SECURITY INVOKER: still bound by RLS; user_id is always auth.uid())
+--    Called from the client via PostgREST RPC: POST /rest/v1/rpc/stxp_upsert_xxx  body: { "p_rows": [ ... ] }
 -- ---------------------------------------------------------------------------
 
 create or replace function public.stxp_upsert_courses(p_rows jsonb)
@@ -312,7 +312,7 @@ as $$
     where excluded.updated_at >= public.preferences.updated_at;
 $$;
 
--- 应用内“删除云端数据”：清空当前账号的全部同步行
+-- "Delete cloud data" in the app: clear every sync row of the current account
 create or replace function public.stxp_delete_my_data()
 returns void
 language plpgsql
@@ -333,7 +333,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 5. 表级授权：匿名角色无表权限；写入函数也不授予匿名角色
+-- 5. Table grants: anon has no table access; upsert functions are not granted to anon either
 -- ---------------------------------------------------------------------------
 
 revoke all on table public.courses, public.chapters, public.questions, public.progress, public.wrong_items, public.preferences from anon;
@@ -362,7 +362,7 @@ grant execute on function public.stxp_merge_wrong(jsonb, jsonb) to authenticated
 grant execute on function public.stxp_merge_translation(jsonb, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
--- 6. 行级安全（RLS）：每个操作都要求 auth.uid() = user_id
+-- 6. Row level security (RLS): every operation requires auth.uid() = user_id
 -- ---------------------------------------------------------------------------
 
 alter table public.courses enable row level security;
@@ -394,12 +394,12 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 7. 说明
+-- 7. Notes
 -- ---------------------------------------------------------------------------
--- * 客户端使用 anon key + 登录后的 access token 访问 PostgREST；anon 角色无表权限，未登录请求一律失败。
--- * 写入：upsert 函数内部用 auth.uid() 覆盖 user_id，冲突目标包含 user_id，因此无法借冲突改写他人行；
---   LWW（courses/chapters/preferences/题目行）与并集合并（progress/wrong_items/译文）在库内原子完成。
--- * 读取：GET /rest/v1/<table>?user_id=eq.<自己的uid>，RLS 再次强制过滤。
--- * 删除为逻辑删除（deleted_at > 0 或 wrong_items.data.deletedAt），行保留用于跨设备传播删除。
--- * 账号注销：在控制台 Authentication → Users 删除用户会级联删除其全部数据；
---   应用内“删除云端数据”调用 stxp_delete_my_data() 清空本账号行。
+-- * The client uses the anon/publishable key plus the signed-in access token; anon has no table grants, so unauthenticated requests fail.
+-- * Writes: upsert functions overwrite user_id with auth.uid(); conflict targets include user_id, so other users' rows cannot be touched;
+--   LWW (courses/chapters/preferences/question rows) and union merges (progress/wrong_items/translation) are atomic in the database.
+-- * Reads: GET /rest/v1/<table>?user_id=eq.<own uid>; RLS filters again.
+-- * Deletes are soft (deleted_at > 0 or wrong_items.data.deletedAt); rows stay so deletes propagate across devices.
+-- * Account removal: deleting the user in Authentication -> Users cascades to all data;
+--   "Delete cloud data" in the app calls stxp_delete_my_data() to clear this account's rows.
