@@ -9,11 +9,14 @@ test('translation payload excludes answers and explanations', () => {
   assert.deepEqual(translationPayload(question), { stem: 'Hello?', options: [{ key: 'A', text: 'World' }] });
 });
 
-test('default provider uses official DeepSeek chat-compatible endpoint and model', async () => {
-  const { DEFAULTS } = await import('../store.js');
-  assert.equal(DEFAULTS.settings.ai.endpoint, 'https://api.deepseek.com/chat/completions');
-  assert.equal(DEFAULTS.settings.ai.model, 'deepseek-chat');
-  assert.equal(DEFAULTS.settings.ai.apiKey, '');
+test('default AI provider uses official DeepSeek endpoint and model; key is never part of synced data', async () => {
+  const { DEFAULT_SECRETS, DEFAULT_DATA } = await import('../store.js');
+  assert.equal(DEFAULT_SECRETS.ai.endpoint, 'https://api.deepseek.com/chat/completions');
+  assert.equal(DEFAULT_SECRETS.ai.model, 'deepseek-chat');
+  assert.equal(DEFAULT_SECRETS.ai.apiKey, '');
+  // 可同步的数据默认值里不含任何 AI 配置或密钥
+  assert.deepEqual(DEFAULT_DATA.settings, { theme: 'auto', sound: true, shuffleOptions: true });
+  assert.ok(!JSON.stringify(DEFAULT_DATA).includes('apiKey'));
 });
 
 test('translation calls OpenAI-compatible chat endpoint and validates translated fields', async () => {

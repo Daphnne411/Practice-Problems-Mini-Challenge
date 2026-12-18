@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业题库提取（刷题通关）
 // @namespace    stxp
-// @version      1.0.0
+// @version      1.1.0
 // @description  读取当前已登录学习通页面中可见的作业题目并在本机导出 JSON
 // @match        *://*.chaoxing.com/*
 // @run-at       document-idle
@@ -34,6 +34,8 @@
   function parseType(box, hint) {
     const text = `${box.getAttribute('typeName') || ''} ${box.getAttribute('data-type-name') || ''} ${hint} ${clean(box.querySelector('.newZy_TItle,.colorShallow'))}`;
     if (/多选|多项|不定项|multiple/i.test(text)) return 'multiple';
+    // 匹配题 / 配伍题 / 连线题：标准答案通常是多个选项字母，先按多选导入以支持勾选全部正确字母
+    if (/匹配|配伍|连线|配对/.test(text)) return 'multiple';
     if (/判断|是非|true or false/i.test(text)) return 'judge';
     if (/填空|完形|fill blank/i.test(text)) return 'fill';
     if (/简答|问答|论述|计算|名词解释|主观/i.test(text)) return 'essay';
@@ -57,6 +59,8 @@
   function extractQuestion(box, index) {
     const hint = box.closest('.aiArea')?.querySelector('.newTestType,.type_tit')?.innerText || box.previousElementSibling?.innerText || '';
     const type = parseType(box, hint);
+    // 匹配 / 配伍 / 连线题：标准答案通常是多个选项字母，导入为多选并在界面给出提示
+    const matching = /匹配|配伍|连线|配对/.test(`${box.getAttribute('typeName') || ''} ${box.getAttribute('data-type-name') || ''} ${hint} ${clean(box.querySelector('.newZy_TItle,.colorShallow'))}`);
     let stemEl = box.querySelector(selectors.stem);
     if (!stemEl) stemEl = box.querySelector('.Zy_TItle,.question-title,h3');
     let stem = clean(stemEl).replace(/^\s*\d+[.、．)]\s*/, '').replace(/【[^】]*题】/g, '').replace(/\([^)]*题[^)]*\)/g, '').trim();
@@ -89,7 +93,7 @@
     };
     const stemHtml = htmlFrom(stemEl);
     const imgs = [...(stemEl || box).querySelectorAll('img')].map(img => img.src).filter(Boolean);
-    return { number: index + 1, type, rawType: type, stem, ...(stemHtml ? { stemHtml } : {}), options: normalizedOptions, answer, answerText: correctText || (inferred ? myText : ''), answerInferred: inferred, answerMissing, explanation, images: imgs };
+    return { number: index + 1, type, rawType: type, ...(matching ? { matching: true } : {}), stem, ...(stemHtml ? { stemHtml } : {}), options: normalizedOptions, answer, answerText: correctText || (inferred ? myText : ''), answerInferred: inferred, answerMissing, explanation, images: imgs };
   }
   const qs = containers().map(extractQuestion).filter(q => q.stem);
   if (!qs.length || window.top !== window.self && !root.querySelector('.TiMu,.questionLi,.singleQuesId')) return;

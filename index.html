@@ -3,21 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#f4f6f7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="刷题通关">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="description" content="把自己的已完成作业整理成本地题库，离线练习与复习。">
+  <meta name="description" content="导入自己的作业题库，分章节闯关、学习模式、错题重练与模拟考试；登录后可在电脑与平板间自动同步。">
   <title>刷题通关</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <link rel="icon" href="./icons/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./theme.css">
 </head>
 <body>
   <div id="app" aria-live="polite"></div>
-  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <input id="file-import" type="file" accept="application/json,.json" multiple hidden>
   <script type="module" src="./app.js"></script>
 </body>

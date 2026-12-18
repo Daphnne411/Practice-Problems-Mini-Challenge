@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { normalizeQuestion, shuffledOptions, gradeQuestion, shuffle } from '../core.js';
+
+test('legacy matching questions imported as single with multiple answer letters become multiple choice', () => {
+  const raw = {
+    type: 'single', rawType: '匹配题', stem: 'Match the terms.',
+    options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }, { key: 'C', text: 'c' }],
+    answer: ['A', 'B', 'C'], explanation: ''
+  };
+  const q = normalizeQuestion(raw, 0);
+  assert.equal(q.type, 'multiple');
+  // 判分按多选全集：少选、多选都错
+  assert.equal(gradeQuestion(q, ['A', 'B', 'C']).correct, true);
+  assert.equal(gradeQuestion(q, ['A', 'B']).correct, false);
+  assert.equal(gradeQuestion(q, ['A', 'B', 'C', 'D']).correct, false);
+
+  // 正常单选、判断题不受影响
+  assert.equal(normalizeQuestion({ type: 'single', stem: 'x', options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }], answer: ['A'] }).type, 'single');
+  assert.equal(normalizeQuestion({ type: 'judge', stem: 'x', options: [{ key: 'A', text: '对' }, { key: 'B', text: '错' }], answer: ['A'] }).type, 'judge');
+
+  // 新版提取器直接输出 multiple + matching 标记，规范化后保留
+  const flagged = normalizeQuestion({ type: 'multiple', matching: true, stem: 'Match.', options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }], answer: ['A', 'B'] }, 0);
+  assert.equal(flagged.type, 'multiple');
+  assert.equal(flagged.matching, true);
+  assert.equal('matching' in normalizeQuestion({ type: 'single', stem: 'y', options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }], answer: ['A'] }, 0), false);
+});
+
+test('shuffledOptions permutes display order only; keys, answers and grading stay intact', () => {
+  const q = normalizeQuestion({
+    type: 'multiple', stem: 'Pick letters.',
+    options: [{ key: 'A', text: 'alpha' }, { key: 'B', text: 'beta' }, { key: 'C', text: 'gamma' }, { key: 'D', text: 'delta' }],
+    answer: ['A', 'C'], explanation: ''
+  }, 0);
+  const beforeOrder = q.options.map(o => o.key);
+  // 用确定性随机数模拟打乱
+  let seed = 7;
+  const random = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+  const shuffled = shuffledOptions(q, random);
+  assert.deepEqual(q.options.map(o => o.key), beforeOrder, 'original object must not be mutated');
+  assert.deepEqual([...shuffled.options.map(o => o.key)].sort(), [...beforeOrder].sort(), 'every option appears exactly once');
+  assert.notDeepEqual(shuffled.options.map(o => o.key), beforeOrder, 'order should actually change for this seed');
+  assert.deepEqual(shuffled.answer, ['A', 'C']);
+  const optionText = Object.fromEntries(shuffled.options.map(o => [o.key, o.text]));
+  assert.equal(optionText[shuffled.answer[0]], 'alpha');
+  assert.equal(optionText[shuffled.answer[1]], 'gamma');
+  assert.equal(gradeQuestion(shuffled, ['C', 'A']).correct, true);
+  assert.equal(gradeQuestion(shuffled, ['A']).correct, false);
+
+  // 判断题、填空题、主观题、少于 3 个选项的题不打乱
+  const judge = normalizeQuestion({ type: 'judge', stem: 'j', options: [{ key: 'A', text: '对' }, { key: 'B', text: '错' }], answer: ['A'] }, 0);
+  assert.equal(shuffledOptions(judge), judge);
+  const fill = normalizeQuestion({ type: 'fill', stem: 'f', options: [], answer: [['x']] }, 0);
+  assert.equal(shuffledOptions(fill), fill);
+  const pair = normalizeQuestion({ type: 'single', stem: 's', options: [{ key: 'A', text: '1' }, { key: 'B', text: '2' }], answer: ['A'] }, 0);
+  assert.equal(shuffledOptions(pair), pair);
+  // shuffle 不修改输入
+  const items = [1, 2, 3, 4, 5];
+  const out = shuffle(items, random);
+  assert.deepEqual(items, [1, 2, 3, 4, 5]);
+  assert.deepEqual([...out].sort(), [1, 2, 3, 4, 5]);
+});

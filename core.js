@@ -18,9 +18,13 @@ export function questionFingerprint(q) {
 
 export function questionId(q) { return `q_${hashText(questionFingerprint(q))}`; }
 
+// 跨设备稳定 ID：同名课程/章节在不同设备上独立导入后得到相同 ID，同步时自然合并。
+export function courseIdFor(name) { return `c_${hashText(normalizeText(name))}`; }
+export function chapterIdFor(name) { return `ch_${hashText(normalizeText(name))}`; }
+
 export function normalizeQuestion(input, index = 0) {
   if (!input || typeof input !== 'object') throw new Error(`第 ${index + 1} 题格式无效`);
-  const type = TYPES.has(input.type) ? input.type : 'essay';
+  let type = TYPES.has(input.type) ? input.type : 'essay';
   const stem = String(input.stem ?? '').trim();
   if (!stem) throw new Error(`第 ${index + 1} 题缺少题干`);
   const options = Array.isArray(input.options) ? input.options.map((o, i) => ({
@@ -30,9 +34,12 @@ export function normalizeQuestion(input, index = 0) {
   })) : [];
   let answer = Array.isArray(input.answer) ? structuredClone(input.answer) : [];
   if (['single', 'multiple', 'judge'].includes(type)) answer = [...new Set(answer.map(x => String(x).trim().toUpperCase()))].sort();
+  // 兼容旧导出：部分“匹配题 / 配伍题”被旧版提取器当成单选题，若标准答案包含多个选项字母则按多选处理
+  if (type === 'single' && answer.length > 1) type = 'multiple';
   const q = {
     id: questionId({ type, stem, options }), type,
     rawType: String(input.rawType ?? type), stem,
+    ...(input.matching ? { matching: true } : {}),
     ...(input.stemHtml ? { stemHtml: String(input.stemHtml) } : {}),
     options, answer, answerText: String(input.answerText ?? ''),
     answerMissing: Boolean(input.answerMissing), answerInferred: Boolean(input.answerInferred),
@@ -95,6 +102,15 @@ export function shuffle(items, random = Math.random) {
 
 export function sampleQuestions(items, count, random = Math.random) {
   return shuffle(items, random).slice(0, Math.max(0, Math.min(items.length, Number(count) || 0)));
+}
+
+// 打乱选项显示顺序：只调换选项数组顺序，选项原始字母（key）保持不变，
+// 因此标准答案、译文映射都无需改写，判分逻辑不受影响。判断题与少于 3 个选项的题不打乱。
+export function shuffledOptions(question, random = Math.random) {
+  if (!question || !['single', 'multiple'].includes(question.type)) return question;
+  const options = Array.isArray(question.options) ? question.options : [];
+  if (options.length < 3) return question;
+  return { ...question, options: shuffle(options, random) };
 }
 
 export function createChapterRun(questions) {
