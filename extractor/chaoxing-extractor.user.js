@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         学习通作业题库提取（刷题通关）
 // @namespace    stxp
-// @version      1.1.0
+// @version      1.2.0
 // @description  读取当前已登录学习通页面中可见的作业题目并在本机导出 JSON
 // @match        *://*.chaoxing.com/*
 // @run-at       document-idle
@@ -102,13 +102,19 @@
   const launch = document.createElement('button'); launch.id = 'stxp-launch'; launch.textContent = '导出题库'; document.body.append(launch);
   const panel = document.createElement('section'); panel.id = 'stxp-panel'; panel.hidden = true;
   const title = document.title.replace(/\s+/g, ' ').trim();
-  panel.innerHTML = `<h2>导出已打开的作业</h2><p class="stxp-muted">${qs.length} 题；未识别标准答案 ${qs.filter(q => q.answerMissing).length} 题。数据只在本机生成，不会上传。</p><label>课程名<input id="stxp-course" value=""></label><label>作业/章节名<input id="stxp-chapter" value=""></label><label><input id="stxp-images" type="checkbox" style="width:auto"> 将可访问图片转为 Base64（会增大文件）</label><p class="stxp-muted">预览：${qs.slice(0,3).map(q => `${q.number}. ${q.stem}`).join('<br>')}</p><button id="stxp-copy">复制 JSON</button><button id="stxp-download">下载 JSON</button><button id="stxp-close">关闭</button>`;
+  const essayCount = qs.filter(q => q.type === 'essay').length;
+  panel.innerHTML = `<h2>导出已打开的作业</h2><p class="stxp-muted">${qs.length} 题（其中作文 / 简答类 ${essayCount} 题）；未识别标准答案 ${qs.filter(q => q.answerMissing).length} 题。数据只在本机生成，不会上传。</p><label>课程名<input id="stxp-course" value=""></label><label>作业/章节名<input id="stxp-chapter" value=""></label><label><input id="stxp-skip-essay" type="checkbox" style="width:auto"> 跳过作文 / 简答类主观题（不导出）</label><label><input id="stxp-images" type="checkbox" style="width:auto"> 将可访问图片转为 Base64（会增大文件）</label><p class="stxp-muted">预览：${qs.slice(0,3).map(q => `${q.number}. ${q.stem}`).join('<br>')}</p><button id="stxp-copy">复制 JSON</button><button id="stxp-download">下载 JSON</button><button id="stxp-close">关闭</button>`;
   document.body.append(panel);
   const course = panel.querySelector('#stxp-course'), chapter = panel.querySelector('#stxp-chapter');
+  const skipEssayBox = panel.querySelector('#stxp-skip-essay');
+  skipEssayBox.checked = localStorage.getItem('stxp-skip-essay') !== '0';
+  skipEssayBox.onchange = () => localStorage.setItem('stxp-skip-essay', skipEssayBox.checked ? '1' : '0');
   course.value = localStorage.getItem('stxp-course') || document.querySelector('.courseName,.course-name,[class*="courseName"]')?.textContent?.trim() || '学习通课程';
   chapter.value = document.querySelector('.workName,.taskName,.title,.bread-crumb li:last-child')?.textContent?.trim() || title || '已完成作业';
   async function build() {
-    const data = { schema: 'stxp-bank/v1', exportedAt: new Date().toISOString(), source: { name: '学习通', title, url: location.href }, course: course.value.trim() || '学习通课程', chapter: chapter.value.trim() || '作业', questions: structuredClone(qs), warnings: [] };
+    const picked = skipEssayBox.checked ? qs.filter(q => q.type !== 'essay') : qs;
+    if (!picked.length) { alert('这一页除了作文 / 简答类主观题外没有可导出的题目。取消勾选「跳过作文 / 简答类主观题」可以导出全部。'); return null; }
+    const data = { schema: 'stxp-bank/v1', exportedAt: new Date().toISOString(), source: { name: '学习通', title, url: location.href }, course: course.value.trim() || '学习通课程', chapter: chapter.value.trim() || '作业', questions: structuredClone(picked), warnings: [] };
     if (panel.querySelector('#stxp-images').checked) {
       for (const q of data.questions) if (q.stemHtml) for (const img of q.images || []) {
         try {
@@ -119,7 +125,7 @@
         } catch { data.warnings.push(`第 ${q.number} 题有图片无法转换为 Base64：${img}`); }
       }
     }
-    const missing = qs.filter(q => q.answerMissing).map(q => q.number);
+    const missing = picked.filter(q => q.answerMissing).map(q => q.number);
     if (missing.length) data.warnings.push(`第 ${missing.join('、')} 题未提取到标准答案；网站将按自评题处理。`);
     if (document.querySelector('#cxSecretStyle,.font-cxsecret')) data.warnings.push('检测到字体加密，部分文字可能乱码。');
     localStorage.setItem('stxp-course', data.course);
@@ -127,6 +133,6 @@
   }
   launch.addEventListener('click', () => { panel.hidden = !panel.hidden; });
   panel.querySelector('#stxp-close').onclick = () => { panel.hidden = true; };
-  panel.querySelector('#stxp-copy').onclick = async () => { const json = await build(); try { if (typeof GM_setClipboard === 'function') GM_setClipboard(json); else await navigator.clipboard.writeText(json); alert('JSON 已复制，可粘贴到平板上的刷题通关。'); } catch { alert('复制失败，请使用下载 JSON。'); } };
-  panel.querySelector('#stxp-download').onclick = async () => { const blob = new Blob([await build()], { type: 'application/json;charset=utf-8' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `学习通-${course.value}-${chapter.value}.json`.replace(/[\\/:*?"<>|]/g, '_'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+  panel.querySelector('#stxp-copy').onclick = async () => { const json = await build(); if (!json) return; try { if (typeof GM_setClipboard === 'function') GM_setClipboard(json); else await navigator.clipboard.writeText(json); alert('JSON 已复制，可粘贴到平板上的刷题通关。'); } catch { alert('复制失败，请使用下载 JSON。'); } };
+  panel.querySelector('#stxp-download').onclick = async () => { const json = await build(); if (!json) return; const blob = new Blob([json], { type: 'application/json;charset=utf-8' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `学习通-${course.value}-${chapter.value}.json`.replace(/[\\/:*?"<>|]/g, '_'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 })();

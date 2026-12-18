@@ -73,6 +73,13 @@ export function normalizeBank(input) {
     questions, warnings: Array.isArray(input.warnings) ? input.warnings.map(String) : [] };
 }
 
+// 作文 / 简答等主观题（essay）：网站导入时默认不收录，避免无法自动判分的题目混进闯关、随机练习和考试。
+export function splitEssayQuestions(questions = []) {
+  const kept = [], skipped = [];
+  for (const q of questions) (q?.type === 'essay' ? skipped : kept).push(q);
+  return { kept, skipped };
+}
+
 export function normalizeAnswerValue(value) {
   return normalizeText(value).replace(/^\d+\s*[、)）]\s*/u, '').replace(/^\d+\.\s+(?=\D)/u, '').replace(/[。．.，,；;：:]$/u, '');
 }

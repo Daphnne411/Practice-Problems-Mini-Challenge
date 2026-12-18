@@ -4,7 +4,7 @@
 
 import {
   normalizeBank, normalizeQuestion, gradeQuestion, sampleQuestions, shuffledOptions,
-  createChapterRun, answerChapter, sanitizeHtml, courseIdFor, chapterIdFor, shuffle
+  createChapterRun, answerChapter, sanitizeHtml, courseIdFor, chapterIdFor, shuffle, splitEssayQuestions
 } from './core.js';
 import {
   readState, saveData, saveSecrets, saveDevice, saveSyncMeta, putOutboxEntries,
@@ -583,8 +583,15 @@ async function finishExam(auto) {
 // 题库导入 / 删除 / 重命名 / 翻译 / 备份
 // ---------------------------------------------------------------------------
 
-async function importBank(raw, { navigate: shouldNavigate = true, demo = false } = {}) {
-  const bank = normalizeBank(raw);
+async function importBank(raw, { navigate: shouldNavigate = true, demo = false, keepEssay = false } = {}) {
+  const normalized = normalizeBank(raw);
+  const { kept, skipped } = demo || keepEssay ? { kept: normalized.questions, skipped: [] } : splitEssayQuestions(normalized.questions);
+  if (!kept.length) {
+    toast(`题库里只有 ${skipped.length} 道作文 / 简答类主观题，已全部跳过，没有可导入的题目。`, 5000);
+    return false;
+  }
+  const bank = { ...normalized, questions: kept };
+  const skippedNote = skipped.length ? `，已跳过 ${skipped.length} 道作文 / 简答类题目` : '';
   const now = Date.now();
   const cid = courseIdFor(bank.course), chid = chapterIdFor(bank.chapter);
   let course = findCourse(cid);
@@ -637,7 +644,7 @@ async function importBank(raw, { navigate: shouldNavigate = true, demo = false }
   newQuestions.forEach((q, position) => changes.push({ kind: 'questions', row: questionRow(cid, chid, q, { updatedAt: now, position }) }));
 
   await commit(changes);
-  toast(`导入成功：${bank.chapter} · ${newQuestions.length} 题${bank.warnings.length ? '（有导入提示）' : ''}`);
+  toast(`导入成功：${bank.chapter} · ${newQuestions.length} 题${skippedNote}${bank.warnings.length ? '（有导入提示）' : ''}`, skipped.length ? 4500 : 2800);
   if (shouldNavigate) {
     const target = `/course/${cid}`;
     if (route() === target) renderCourse(cid); else navigate(target);

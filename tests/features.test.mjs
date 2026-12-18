@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeQuestion, shuffledOptions, gradeQuestion, shuffle } from '../core.js';
+import { normalizeQuestion, normalizeBank, shuffledOptions, gradeQuestion, shuffle, splitEssayQuestions } from '../core.js';
 import { normalizeSecrets } from '../store.js';
 
 test('legacy matching questions imported as single with multiple answer letters become multiple choice', () => {
@@ -75,4 +75,19 @@ test('AI secrets: normalizeSecrets returns flat ai object and recovers previousl
   // 空值回退默认接口与模型
   assert.equal(normalizeSecrets(undefined).ai.endpoint, 'https://api.deepseek.com/chat/completions');
   assert.equal(normalizeSecrets({}).ai.apiKey, '');
+});
+
+test('essay (composition / short answer) questions are split out on import', () => {
+  const bank = normalizeBank({
+    schema: 'stxp-bank/v1', course: 'C', chapter: 'Ch', warnings: [],
+    questions: [
+      { type: 'single', stem: 'Pick one', options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }], answer: ['A'] },
+      { type: 'essay', rawType: '作文题', stem: 'Write an essay about your hometown.', options: [], answer: [] },
+      { type: 'fill', stem: '2 + 2 = ___', answer: [['4']] }
+    ]
+  });
+  const { kept, skipped } = splitEssayQuestions(bank.questions);
+  assert.deepEqual(kept.map(q => q.type), ['single', 'fill']);
+  assert.equal(skipped.length, 1);
+  assert.match(skipped[0].stem, /Write an essay/);
 });

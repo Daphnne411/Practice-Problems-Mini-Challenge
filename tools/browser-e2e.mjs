@@ -263,7 +263,8 @@ async function main() {
       questions: [
         { type: 'single', rawType: '单选题', stem: 'Which word is a greeting?', options: [{ key: 'A', text: 'Hello' }, { key: 'B', text: 'Table' }, { key: 'C', text: 'Window' }], answer: ['A'], explanation: 'Hello is a greeting.' },
         { type: 'multiple', matching: true, rawType: '多选题', stem: 'Match each word with its meaning.', options: [{ key: 'A', text: 'apple' }, { key: 'B', text: 'banana' }, { key: 'C', text: 'cherry' }], answer: ['A', 'B', 'C'], explanation: 'All three are fruits.' },
-        { type: 'multiple', rawType: '多选题', stem: 'Pick the vowels.', options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }, { key: 'C', text: 'e' }], answer: ['A', 'C'], explanation: '' }
+        { type: 'multiple', rawType: '多选题', stem: 'Pick the vowels.', options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }, { key: 'C', text: 'e' }], answer: ['A', 'C'], explanation: '' },
+        { type: 'essay', rawType: '作文题', stem: 'Write a short essay about your hometown.', options: [], answer: [], explanation: '' }
       ]
     };
     await pc.eval(`document.querySelector('#paste-json').value = ${JSON.stringify(JSON.stringify(bank2))}; true`);
@@ -271,6 +272,8 @@ async function main() {
     await pc.waitFor(`document.querySelectorAll('.chapter-row').length === 2`);
     ok(!(await pc.eval(`document.querySelector('#paste-dialog')?.open || false`)), '导入后对话框关闭');
     eq(await pc.count('.chapter-row'), 2, '课程下有两个章节');
+    const ch2 = await pc.eval(`document.querySelectorAll('.chapter-row')[1].textContent.replace(/\\s+/g, ' ')`);
+    ok(ch2.includes('3 题') && !ch2.includes('4 题'), '导入时自动跳过作文/简答类主观题（2 道选择 + 1 道多选，作文题不导入）');
     const courseHref = await pc.eval(`location.hash`);
     ok(courseHref.startsWith('#/course/'), '导入后跳到课程页');
     step('导入示例题库 + 粘贴 JSON 导入第二章（含匹配题）');
