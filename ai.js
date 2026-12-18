@@ -27,7 +27,9 @@ export async function translateQuestion(question, config, fetchImpl = fetch) {
   if (!response.ok) {
     let detail = '';
     try { detail = (await response.json()).error?.message || ''; } catch { /* response may not be JSON */ }
-    throw new Error(`AI 服务返回 HTTP ${response.status}${detail ? `：${detail}` : ''}`);
+    const error = new Error(`AI 服务返回 HTTP ${response.status}${detail ? `：${detail}` : ''}`);
+    error.status = response.status;
+    throw error;
   }
   const envelope = await response.json();
   let content = envelope?.choices?.[0]?.message?.content;
@@ -46,4 +48,11 @@ export async function translateQuestion(question, config, fetchImpl = fetch) {
     options[key] = value.trim();
   }
   return { stem: result.stem.trim(), options, updatedAt: Date.now() };
+}
+
+// 网络抖动、限流（429）与服务端临时错误（5xx）值得自动重试；配置错误、Key 无效、余额不足等直接报错。
+export function isRetryableAiError(error) {
+  const status = Number(error?.status ?? 0);
+  if (status === 429 || status >= 500) return true;
+  return error?.name === 'TypeError';
 }

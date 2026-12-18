@@ -16,7 +16,7 @@ import {
   preferenceRow, addWrongAnswer, tombstoneWrong, normalizeProgress, restoreChanges, buildBackup, parseBackup
 } from './sync-core.js';
 import { demoBank } from './demo-data.js';
-import { translateQuestion } from './ai.js';
+import { translateQuestion, isRetryableAiError } from './ai.js';
 import config from './config.js';
 
 // ---------------------------------------------------------------------------
@@ -72,12 +72,12 @@ function icon(name, size = 22) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ''}</svg>`;
 }
 
-function toast(message) {
+function toast(message, duration = 2800) {
   if (!toastEl) return;
   toastEl.textContent = message;
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2800);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), duration);
 }
 
 function go(path) {
@@ -734,6 +734,24 @@ async function renameCourse(oldCid, rawName) {
   renderCourse(newCid);
 }
 
+const TRANSLATE_RETRY_DELAYS = [2000, 5000];
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function translateOne(q, cfg, progress, cid) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const result = await translateQuestion(q, cfg);
+      progress.retrying = false;
+      return result;
+    } catch (err) {
+      if (!isRetryableAiError(err) || attempt >= TRANSLATE_RETRY_DELAYS.length) throw err;
+      progress.retrying = true;
+      if (route() === `/course/${cid}`) render();
+      await wait(TRANSLATE_RETRY_DELAYS[attempt]);
+    }
+  }
+}
+
 async function translateChapter(cid, chid) {
   if (translating) return;
   const chapter = findChapter(cid, chid); if (!chapter) return;
@@ -742,23 +760,29 @@ async function translateChapter(cid, chid) {
   const todo = chapter.questions.filter(q => (/[A-Za-z]{2}/.test(q.stem) || (q.options || []).some(o => /[A-Za-z]{2}/.test(o.text))) && !q.translation?.stem);
   if (!todo.length) return toast('本章英文题目都已经翻译过了。');
   if (!confirm(`将本章 ${todo.length} 道未翻译题目的英文题干和选项发送给你配置的 AI 服务（不会发送答案、解析或课程信息）。继续吗？`)) return;
-  translating = { chapterKey: pkey(cid, chid), done: 0, total: todo.length };
+  translating = { chapterKey: pkey(cid, chid), done: 0, total: todo.length, retrying: false };
   render();
+  let failure = null;
   for (const q of todo) {
     try {
-      q.translation = await translateQuestion(q, cfg);
+      if (translating.done > 0) await wait(250);
+      q.translation = await translateOne(q, cfg, translating, cid);
       const position = chapter.questions.indexOf(q);
       await commit([{ kind: 'questions', row: questionRow(cid, chid, q, { updatedAt: chapter.updatedAt || Date.now(), position }) }]);
       translating.done += 1;
       if (route() === `/course/${cid}`) render();
     } catch (err) {
-      toast(`翻译失败：${err.message}`);
+      failure = err;
       break;
     }
   }
   const done = translating.done;
   translating = null;
-  toast(done >= todo.length ? `翻译完成：${done} 题` : `已翻译 ${done}/${todo.length} 题`);
+  if (failure) {
+    toast(`翻译中断：已完成 ${done}/${todo.length} 题（${failure.message}）。再点一次「联网翻译」会从剩下的 ${todo.length - done} 题继续。`, 7000);
+  } else {
+    toast(`翻译完成：${done} 题`);
+  }
   if (route() !== '/play' || !play) render();
 }
 
@@ -1072,7 +1096,7 @@ function renderCourse(cid) {
     const translatable = ch.questions.filter(q => /[A-Za-z]{2}/.test(q.stem) || (q.options || []).some(o => /[A-Za-z]{2}/.test(o.text))).length;
     const translated = ch.questions.filter(q => q.translation?.stem).length;
     const transText = translating?.chapterKey === pkey(cid, ch.id)
-      ? ` · 翻译中 ${translating.done}/${translating.total}`
+      ? ` · 翻译中 ${translating.done}/${translating.total}${translating.retrying ? '（网络波动，自动重试中）' : ''}`
       : (translatable ? ` · 已翻译 ${translated}/${translatable}` : '');
     const stars = p?.cleared ? `<span class="badge badge-accent">已通关 ${'★'.repeat(Math.min(3, p.bestStars || 0))}</span>` : '';
     return `<div class="chapter-row">

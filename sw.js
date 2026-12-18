@@ -1,6 +1,6 @@
 // 站点外壳缓存：同源 GET 走缓存优先；跨域请求（Supabase 同步、AI 翻译）天然不经过这里。
 // 注意：config.js 采用网络优先，用户后来填入 Supabase 公开配置后无需等缓存刷新即可生效。
-const CACHE_VERSION = 'stxp-v5';
+const CACHE_VERSION = 'stxp-v6';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './ai.js', './core.js', './store.js',
   './sync-core.js', './sync.js', './cloud.js', './demo-data.js', './manifest.webmanifest',

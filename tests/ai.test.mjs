@@ -39,3 +39,22 @@ test('translation requires complete config, HTTPS and every option', async () =>
   await assert.rejects(() => translateQuestion(question, { ...config, endpoint: 'http://ai.example/api' }, async () => {}), /HTTPS/);
   await assert.rejects(() => translateQuestion(question, config, async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: '{"stem":"你好","options":{}}' } }] }) })), /选项 A/);
 });
+
+test('retry classifier only retries transient failures', async () => {
+  const { isRetryableAiError } = await import('../ai.js');
+  const httpError = status => Object.assign(new Error(`AI 服务返回 HTTP ${status}`), { status });
+  assert.equal(isRetryableAiError(httpError(429)), true);
+  assert.equal(isRetryableAiError(httpError(500)), true);
+  assert.equal(isRetryableAiError(httpError(503)), true);
+  assert.equal(isRetryableAiError(Object.assign(new TypeError('Failed to fetch'))), true);
+  assert.equal(isRetryableAiError(httpError(401)), false);
+  assert.equal(isRetryableAiError(httpError(402)), false);
+  assert.equal(isRetryableAiError(new Error('AI 返回字段不完整')), false);
+});
+
+test('HTTP failures keep the status code for retry decisions', async () => {
+  await assert.rejects(
+    () => translateQuestion(question, config, async () => ({ ok: false, status: 429, json: async () => ({ error: { message: 'rate limited' } }) })),
+    err => err.status === 429 && /HTTP 429/.test(err.message)
+  );
+});
