@@ -175,7 +175,7 @@ async function main() {
   const mockUrl = await mock.start();
   const configModule = `export default { supabaseUrl: ${JSON.stringify(mockUrl)}, supabaseAnonKey: ${JSON.stringify(mock.anonKey)} };\n`;
   const site = await startStatic(configModule);
-  const localSite = await startStatic(null); // 未配置 Supabase 的纯本地模式
+  const localSite = await startStatic('export default { supabaseUrl: "", supabaseAnonKey: "" };\n'); // 未配置 Supabase 的纯本地模式（不读仓库里真实的 config.js）
 
   const profile = await fsp.mkdtemp(path.join(os.tmpdir(), 'stxp-edge-'));
   const debugPort = 9400 + Math.floor(Math.random() * 400);
@@ -218,6 +218,22 @@ async function main() {
     ok((await localPage.text('#app main')).includes('本地模式'), '设置页说明本地模式');
     eq(await localPage.count('#login-email'), 0, '本地模式不显示登录入口');
     step('未配置 Supabase 时以纯本地模式运行，不显示登录入口');
+
+    // AI 设置：保存后切换到别的页面、再刷新，Key 仍在（只保存在本机）
+    await localPage.eval(`(() => { const el = document.querySelector('#ai-key'); el.value = 'sk-e2e-test-key'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+    await localPage.click('[data-action="ai-save"]');
+    await localPage.waitFor(`(document.querySelector('#toast')?.textContent || '').includes('AI 设置已保存')`, 'AI 保存提示');
+    await localPage.click('.bottom-nav [data-go="/"]');
+    await localPage.waitFor(`document.querySelector('.hero')`, 'home after ai save');
+    await localPage.click('.bottom-nav [data-go="/settings"]');
+    await localPage.waitFor(`document.querySelector('#ai-key')`, 'settings again');
+    eq(await localPage.eval(`document.querySelector('#ai-key').value`), 'sk-e2e-test-key', 'AI Key 离开设置页后仍保留');
+    await localPage.reload();
+    await localPage.waitFor(`document.querySelector('#ai-key')`, 'settings after reload');
+    eq(await localPage.eval(`document.querySelector('#ai-key').value`), 'sk-e2e-test-key', 'AI Key 刷新后仍保留');
+    await localPage.eval(`(() => { const el = document.querySelector('#ai-key'); el.value = ''; document.querySelector('[data-action="ai-save"]').click(); return true; })()`);
+    await localPage.waitFor(`(document.querySelector('#ai-status')?.textContent || '').includes('已保存在这台设备')`, 'AI 清空保存');
+    step('AI 设置只存本机：保存后切换页面与刷新均保留');
     await cdp.send('Target.closeTarget', { targetId: (await cdp.send('Target.getTargets')).targetInfos.find(t => t.url.includes(localSite.url))?.targetId || '' }).catch(() => {});
 
     // ================= 电脑（配置了云同步） =================

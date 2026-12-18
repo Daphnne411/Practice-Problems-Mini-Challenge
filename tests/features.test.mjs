@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeQuestion, shuffledOptions, gradeQuestion, shuffle } from '../core.js';
+import { normalizeSecrets } from '../store.js';
 
 test('legacy matching questions imported as single with multiple answer letters become multiple choice', () => {
   const raw = {
@@ -59,4 +60,19 @@ test('shuffledOptions permutes display order only; keys, answers and grading sta
   const out = shuffle(items, random);
   assert.deepEqual(items, [1, 2, 3, 4, 5]);
   assert.deepEqual([...out].sort(), [1, 2, 3, 4, 5]);
+});
+
+test('AI secrets: normalizeSecrets returns flat ai object and recovers previously nested shape', () => {
+  // 正常形状
+  const normal = normalizeSecrets({ ai: { endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', apiKey: 'sk-test' } });
+  assert.equal(normal.ai.apiKey, 'sk-test');
+  assert.equal(normal.ai.ai, undefined);
+  // 旧版本误套娃保存的 { ai: { ai: {...} } } 也能读回 Key
+  const nested = normalizeSecrets({ ai: { ai: { endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', apiKey: 'sk-old' } } });
+  assert.equal(nested.ai.apiKey, 'sk-old');
+  assert.equal(nested.ai.model, 'deepseek-chat');
+  assert.equal(nested.ai.ai, undefined);
+  // 空值回退默认接口与模型
+  assert.equal(normalizeSecrets(undefined).ai.endpoint, 'https://api.deepseek.com/chat/completions');
+  assert.equal(normalizeSecrets({}).ai.apiKey, '');
 });

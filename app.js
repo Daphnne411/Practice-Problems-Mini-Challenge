@@ -788,7 +788,7 @@ async function importBackupFile(parsed) {
   if (isSignedIn()) await commit(restoreChanges(old, next, now));
   else await commit([]);
   if (backup.ai?.endpoint || backup.ai?.model) {
-    state.secrets.ai = normalizeSecrets({ ai: { ...state.secrets.ai, endpoint: backup.ai.endpoint || state.secrets.ai.endpoint, model: backup.ai.model || state.secrets.ai.model } });
+    state.secrets.ai = normalizeSecrets({ ai: { ...state.secrets.ai, endpoint: backup.ai.endpoint || state.secrets.ai.endpoint, model: backup.ai.model || state.secrets.ai.model } }).ai;
     await saveSecrets(state.secrets);
   }
   applyTheme();
@@ -824,7 +824,7 @@ function readAiForm() {
 }
 
 async function aiSave() {
-  state.secrets.ai = normalizeSecrets({ ai: readAiForm() });
+  state.secrets.ai = normalizeSecrets({ ai: readAiForm() }).ai;
   await saveSecrets(state.secrets);
   const status = $app.querySelector('#ai-status');
   if (status) status.textContent = '已保存在这台设备（不会同步，也不会写入备份）。';
@@ -837,7 +837,7 @@ async function aiTest() {
   if (status) status.textContent = '正在发送一条简单测试请求…';
   try {
     await translateQuestion({ stem: 'Hello.', options: [] }, cfg);
-    state.secrets.ai = normalizeSecrets({ ai: cfg });
+    state.secrets.ai = normalizeSecrets({ ai: cfg }).ai;
     await saveSecrets(state.secrets);
     if (status) status.textContent = '连接成功，翻译接口可用。设置已保存在这台设备。';
   } catch (err) {

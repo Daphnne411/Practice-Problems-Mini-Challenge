@@ -34,7 +34,9 @@ export function normalizeData(raw) {
 }
 
 export function normalizeSecrets(raw) {
-  const ai = raw?.ai && typeof raw.ai === 'object' ? raw.ai : {};
+  let ai = raw?.ai && typeof raw.ai === 'object' ? raw.ai : {};
+  // 兼容旧版本保存时误套娃的形状：{ ai: { ai: { endpoint, model, apiKey } } }
+  if (ai.ai && typeof ai.ai === 'object') ai = ai.ai;
   return {
     ai: {
       endpoint: String(ai.endpoint || DEFAULT_SECRETS.ai.endpoint),
