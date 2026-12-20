@@ -35,15 +35,22 @@ export async function translateQuestion(question, config, fetchImpl = fetch) {
   let content = envelope?.choices?.[0]?.message?.content;
   if (Array.isArray(content)) content = content.map(part => part.text || '').join('');
   let result;
-  try { result = typeof content === 'string' ? JSON.parse(content) : content; }
-  catch { throw new Error('AI 返回内容不是有效 JSON，请检查所选模型是否支持 JSON 输出。'); }
+  try {
+    let text = content;
+    if (typeof text === 'string') text = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    result = typeof text === 'string' ? JSON.parse(text) : text;
+  } catch { throw new Error('AI 返回内容不是有效 JSON，请检查所选模型是否支持 JSON 输出。'); }
   if (!result || typeof result.stem !== 'string' || !result.stem.trim() || !result.options || typeof result.options !== 'object' || Array.isArray(result.options)) {
     throw new Error('AI 返回字段不完整，需要 stem 字符串和 options 对象。');
   }
-  const expected = new Set(source.options.map(option => option.key));
+  const pick = key => result.options[key] ?? result.options[key.toLowerCase()]
+    ?? Object.entries(result.options).find(([k]) => k.toUpperCase() === key)?.[1];
   const options = {};
-  for (const key of expected) {
-    const value = result.options[key];
+  for (const option of source.options) {
+    const key = option.key;
+    // 空文本选项（纯符号或图片占位）无需翻译，直接保留原文
+    if (!option.text.trim()) { options[key] = option.text; continue; }
+    const value = pick(key);
     if (typeof value !== 'string' || !value.trim()) throw new Error(`AI 没有返回选项 ${key} 的翻译。`);
     options[key] = value.trim();
   }

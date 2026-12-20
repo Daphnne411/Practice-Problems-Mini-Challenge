@@ -72,7 +72,7 @@ python -m http.server 8000
 ## 测试
 
 ```bash
-# 单元测试：42 项（核心判分、选项打乱、匹配题兼容、AI 解析与本地保存、合并规则、outbox、云端客户端）
+# 单元测试：43 项（核心判分、选项打乱、匹配题兼容、AI 解析与本地保存、合并规则、outbox、云端客户端）
 node --test tests/*.test.mjs
 
 # 端到端（需要本机安装 Microsoft Edge 或 Chrome；内置模拟 Supabase 服务，真实浏览器双设备 / 断网测试）

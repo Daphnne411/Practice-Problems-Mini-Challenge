@@ -58,3 +58,15 @@ test('HTTP failures keep the status code for retry decisions', async () => {
     err => err.status === 429 && /HTTP 429/.test(err.message)
   );
 });
+
+test('fenced JSON, lowercase option keys and empty option placeholders are tolerated', async () => {
+  const q2 = {
+    stem: 'Match the pictures.',
+    options: [{ key: 'A', text: '' }, { key: 'B', text: 'Apple' }]
+  };
+  const payload = { stem: '匹配图片。', options: { b: '苹果' } };
+  const fenced = '```json\n' + JSON.stringify(payload) + '\n```';
+  const translated = await translateQuestion(q2, config, async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: fenced } }] }) }));
+  assert.equal(translated.stem, '匹配图片。');
+  assert.deepEqual(translated.options, { A: '', B: '苹果' });
+});

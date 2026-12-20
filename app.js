@@ -769,26 +769,36 @@ async function translateChapter(cid, chid) {
   if (!confirm(`将本章 ${todo.length} 道未翻译题目的英文题干和选项发送给你配置的 AI 服务（不会发送答案、解析或课程信息）。继续吗？`)) return;
   translating = { chapterKey: pkey(cid, chid), done: 0, total: todo.length, retrying: false };
   render();
-  let failure = null;
+  const failures = [];
+  let consecutive = 0;
   for (const q of todo) {
     try {
-      if (translating.done > 0) await wait(250);
+      if (translating.done + failures.length > 0) await wait(250);
       q.translation = await translateOne(q, cfg, translating, cid);
       const position = chapter.questions.indexOf(q);
       await commit([{ kind: 'questions', row: questionRow(cid, chid, q, { updatedAt: chapter.updatedAt || Date.now(), position }) }]);
       translating.done += 1;
+      consecutive = 0;
       if (route() === `/course/${cid}`) render();
     } catch (err) {
-      failure = err;
-      break;
+      failures.push({ position: chapter.questions.indexOf(q) + 1, message: err.message });
+      consecutive += 1;
+      // Key 无效 / 余额不足 / 无权限：继续也没有意义；连续两次失败多半是断网或服务不可用，先停下。
+      if ([401, 402, 403].includes(Number(err?.status)) || consecutive >= 2) break;
     }
   }
   const done = translating.done;
+  const remaining = todo.length - done;
   translating = null;
-  if (failure) {
-    toast(`翻译中断：已完成 ${done}/${todo.length} 题（${failure.message}）。再点一次「联网翻译」会从剩下的 ${todo.length - done} 题继续。`, 7000);
-  } else {
+  if (!failures.length) {
     toast(`翻译完成：${done} 题`);
+  } else if (done + failures.length >= todo.length) {
+    // 已经逐题试过一遍：只有个别题目失败，其他都翻好了
+    const where = failures.map(f => `第 ${f.position} 题`).join('、');
+    toast(`已翻译 ${done}/${todo.length} 题；${where}未成功（${failures[0].message}）。再点「联网翻译」时只重试剩下的 ${remaining} 题。`, 9000);
+  } else {
+    const where = failures.map(f => `第 ${f.position} 题`).join('、');
+    toast(`翻译暂停：已完成 ${done}/${todo.length} 题；${where}未成功（${failures[0].message}）。再点「联网翻译」只补剩下的 ${remaining} 题。`, 9000);
   }
   if (route() !== '/play' || !play) render();
 }
