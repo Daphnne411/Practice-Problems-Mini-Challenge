@@ -778,6 +778,40 @@ async function main() {
     const bobPref = [...mock.tables.preferences.values()].filter(r => r.user_id !== [...mock.tables.preferences.values()][0].user_id);
     ok(bobPref.length === 1, 'bob 有独立的偏好行');
 
+    // ================= 整门课合集导入（批量脚本产物） =================
+    console.log('题库合集导入');
+    const batchPage = await newDevice('batch');
+    await batchPage.goto(localSite.url);
+    await batchPage.waitFor(`document.querySelector('.hero')`);
+    await batchPage.click('[data-action="demo"]');
+    await batchPage.waitFor(`document.querySelector('.chapter-row')`);
+    await batchPage.click('.brand[data-go="/"]');
+    await batchPage.waitFor(`document.querySelector('.hero')`);
+    await batchPage.click('[data-action="paste-open"]');
+    await batchPage.waitFor(`document.querySelector('#paste-dialog') && document.querySelector('#paste-dialog').open`);
+    const batchBundle = {
+      schema: 'stxp-batch/v1', exportedAt: new Date().toISOString(), course: '批量测试课程', source: { name: 'e2e' },
+      banks: [
+        { schema: 'stxp-bank/v1', course: '批量测试课程', chapter: '1.1 第一节', warnings: [], questions: [
+          { type: 'single', stem: 'Batch question one?', options: [{ key: 'A', text: 'yes' }, { key: 'B', text: 'no' }], answer: ['A'], explanation: 'first' },
+          { type: 'essay', rawType: '作文题', stem: 'Write an essay.', options: [], answer: [] }
+        ] },
+        { schema: 'stxp-bank/v1', course: '批量测试课程', chapter: '1.2 第二节', warnings: [], questions: [
+          { type: 'judge', stem: 'Batch question two.', options: [{ key: 'A', text: '对' }, { key: 'B', text: '错' }], answer: ['A'], explanation: '' }
+        ] }
+      ]
+    };
+    await batchPage.eval(`document.querySelector('#paste-json').value = ${JSON.stringify(JSON.stringify(batchBundle))}; true`);
+    await batchPage.click('[data-action="paste-import"]');
+    await batchPage.waitFor(`document.querySelector('h1')?.textContent.includes('批量测试课程') && document.querySelectorAll('.chapter-row').length === 2`);
+    eq(await batchPage.count('.chapter-row'), 2, '合集一次导入两个章节');
+    const batchText = await batchPage.eval(`[...document.querySelectorAll('.chapter-row')].map(r => r.textContent.replace(/\\s+/g, ' ')).join(' || ')`);
+    ok(batchText.includes('1.1 第一节') && batchText.includes('1 题'), '第一章导入 1 题');
+    ok(batchText.includes('1.2 第二节'), '第二章存在');
+    ok(!batchText.includes('2 题'), '合集导入同样跳过作文/简答类主观题');
+    ok((await batchPage.text('#toast')).includes('已导入 2 个章节'), '合集导入提示章节统计');
+    step('题库合集 stxp-batch/v1：一次导入多个章节并跳过作文题');
+
     // ================= 结果 =================
     console.log(`\n全部通过：${passed} 项检查。截图目录：${SHOTS}`);
   } finally {

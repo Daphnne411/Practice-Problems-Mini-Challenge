@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeQuestion, normalizeBank, shuffledOptions, gradeQuestion, shuffle, splitEssayQuestions } from '../core.js';
+import { normalizeQuestion, normalizeBank, normalizeBatch, shuffledOptions, gradeQuestion, shuffle, splitEssayQuestions } from '../core.js';
 import { normalizeSecrets } from '../store.js';
 
 test('legacy matching questions imported as single with multiple answer letters become multiple choice', () => {
@@ -90,4 +90,19 @@ test('essay (composition / short answer) questions are split out on import', () 
   assert.deepEqual(kept.map(q => q.type), ['single', 'fill']);
   assert.equal(skipped.length, 1);
   assert.match(skipped[0].stem, /Write an essay/);
+});
+
+test('batch bundle normalization validates schema and normalizes every chapter', () => {
+  const batch = normalizeBatch({
+    schema: 'stxp-batch/v1', course: 'Batch Course',
+    banks: [
+      { schema: 'stxp-bank/v1', course: 'Batch Course', chapter: '1.1 One', questions: [{ type: 'single', stem: 'Q1?', options: [{ key: 'A', text: 'a' }, { key: 'B', text: 'b' }], answer: ['A'] }] },
+      { schema: 'stxp-bank/v1', course: 'Batch Course', chapter: '1.2 Two', questions: [{ type: 'judge', stem: 'Q2.', options: [{ key: 'A', text: '对' }, { key: 'B', text: '错' }], answer: ['B'] }] }
+    ]
+  });
+  assert.equal(batch.banks.length, 2);
+  assert.deepEqual(batch.banks.map(b => b.chapter), ['1.1 One', '1.2 Two']);
+  assert.equal(batch.banks[0].questions[0].id.startsWith('q_'), true);
+  assert.throws(() => normalizeBatch({ schema: 'stxp-batch/v1', banks: [] }), /没有章节/);
+  assert.throws(() => normalizeBatch({ schema: 'other', banks: [] }), /格式不正确/);
 });

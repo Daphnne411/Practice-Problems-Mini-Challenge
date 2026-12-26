@@ -4,7 +4,7 @@
 
 import {
   normalizeBank, normalizeQuestion, gradeQuestion, sampleQuestions, shuffledOptions,
-  createChapterRun, answerChapter, sanitizeHtml, courseIdFor, chapterIdFor, shuffle, splitEssayQuestions
+  createChapterRun, answerChapter, sanitizeHtml, courseIdFor, chapterIdFor, shuffle, splitEssayQuestions, normalizeBatch
 } from './core.js';
 import {
   readState, saveData, saveSecrets, saveDevice, saveSyncMeta, putOutboxEntries,
@@ -583,7 +583,7 @@ async function finishExam(auto) {
 // 题库导入 / 删除 / 重命名 / 翻译 / 备份
 // ---------------------------------------------------------------------------
 
-async function importBank(raw, { navigate: shouldNavigate = true, demo = false, keepEssay = false } = {}) {
+async function importBank(raw, { navigate: shouldNavigate = true, demo = false, keepEssay = false, silent = false } = {}) {
   const normalized = normalizeBank(raw);
   const { kept, skipped } = demo || keepEssay ? { kept: normalized.questions, skipped: [] } : splitEssayQuestions(normalized.questions);
   if (!kept.length) {
@@ -608,8 +608,10 @@ async function importBank(raw, { navigate: shouldNavigate = true, demo = false, 
   if (chapter) {
     const oldIds = new Set(chapter.questions.map(q => q.id));
     const same = oldIds.size === newIds.size && [...oldIds].every(id => newIds.has(id));
-    const ok = confirm(`「${bank.course} · ${bank.chapter}」已经存在。覆盖题目吗？\n${same ? '题目内容相同，学习进度会保留。' : '题目有变化：相同题目的掌握记录会保留；通关成绩和已移除题目的错题记录会重置。'}`);
-    if (!ok) return false;
+    if (!silent) {
+      const ok = confirm(`「${bank.course} · ${bank.chapter}」已经存在。覆盖题目吗？\n${same ? '题目内容相同，学习进度会保留。' : '题目有变化：相同题目的掌握记录会保留；通关成绩和已移除题目的错题记录会重置。'}`);
+      if (!ok) return false;
+    }
     if (!same) {
       // 已移除题目的错题写墓碑；进度按新题集裁剪并重置通关成绩
       const removedWrong = state.data.wrong.filter(w => w.courseId === cid && w.chapterId === chid && !newIds.has(w.questionId));
@@ -644,12 +646,57 @@ async function importBank(raw, { navigate: shouldNavigate = true, demo = false, 
   newQuestions.forEach((q, position) => changes.push({ kind: 'questions', row: questionRow(cid, chid, q, { updatedAt: now, position }) }));
 
   await commit(changes);
-  toast(`导入成功：${bank.chapter} · ${newQuestions.length} 题${skippedNote}${bank.warnings.length ? '（有导入提示）' : ''}`, skipped.length ? 4500 : 2800);
+  if (!silent) toast(`导入成功：${bank.chapter} · ${newQuestions.length} 题${skippedNote}${bank.warnings.length ? '（有导入提示）' : ''}`, skipped.length ? 4500 : 2800);
   if (shouldNavigate) {
     const target = `/course/${cid}`;
     if (route() === target) renderCourse(cid); else navigate(target);
   }
   return true;
+}
+
+async function importAny(raw, opts = {}) {
+  if (raw && raw.schema === 'stxp-batch/v1') {
+    const batch = normalizeBatch(raw);
+    const withEssay = Boolean(opts.demo || opts.keepEssay);
+    const banks = [];
+    let skippedEssays = 0, totalQuestions = 0;
+    for (const bank of batch.banks) {
+      const { kept, skipped } = withEssay ? { kept: bank.questions, skipped: [] } : splitEssayQuestions(bank.questions);
+      skippedEssays += skipped.length;
+      if (!kept.length) continue;
+      banks.push({ ...bank, questions: kept });
+      totalQuestions += kept.length;
+    }
+    if (!banks.length) {
+      toast(`这个题库合集里 ${skippedEssays} 道题全是作文 / 简答类主观题，没有可导入的题目。`, 5000);
+      return { ok: false };
+    }
+    const existing = [];
+    for (const bank of banks) {
+      const course = findCourse(courseIdFor(bank.course));
+      const chid = chapterIdFor(bank.chapter);
+      if (course?.chapters?.some(ch => ch.id === chid)) existing.push(bank.chapter);
+    }
+    if (existing.length && !opts.silent) {
+      const ok = confirm(`题库合集共 ${banks.length} 章、${totalQuestions} 题，其中 ${existing.length} 章已经存在（如「${existing[0]}」）。\n继续导入会覆盖这些章节的题目：相同题目的掌握记录保留，被移除题目的记录会清掉。继续吗？`);
+      if (!ok) return { ok: false };
+    }
+    let imported = 0;
+    for (const bank of banks) {
+      const done = await importBank(bank, { navigate: false, demo: Boolean(opts.demo), keepEssay: withEssay, silent: true });
+      if (done) imported += 1;
+    }
+    const courseName = batch.course || banks[0].course;
+    const cid = courseIdFor(courseName);
+    toast(`已导入 ${imported} 个章节，共 ${totalQuestions} 题${skippedEssays ? `，已跳过 ${skippedEssays} 道作文 / 简答类题目` : ''}`, 6000);
+    if (imported && opts.navigate !== false && findCourse(cid)) {
+      const target = `/course/${cid}`;
+      if (route() === target) renderCourse(cid); else navigate(target);
+    }
+    return { ok: imported > 0, imported, totalQuestions, skippedEssays };
+  }
+  const ok = await importBank(raw, opts);
+  return { ok };
 }
 
 async function loadDemo() {
@@ -1683,8 +1730,8 @@ async function handleAction(action, el) {
       const text = $app.querySelector('#paste-json')?.value || '';
       try {
         const parsed = JSON.parse(text);
-        const ok = await importBank(parsed);
-        if (ok) $app.querySelector('#paste-dialog')?.close();
+        const res = await importAny(parsed);
+        if (res.ok) $app.querySelector('#paste-dialog')?.close();
       } catch (err) { toast(`导入失败：${err.message}`); }
       return;
     }
@@ -1794,8 +1841,8 @@ fileInput.addEventListener('change', async () => {
       let parsed;
       try { parsed = JSON.parse(await file.text()); } catch { toast(`${file.name} 不是有效的 JSON 文件`); continue; }
       if (/^chapter\d+$/i.test(parsed.chapter || '')) parsed.chapter = String(parsed.chapter).replace(/^chapter/i, '第') + '章';
-      const ok = await importBank(parsed, { navigate: files.length === 1 });
-      if (ok) { imported += 1; if (!firstCid) firstCid = courseIdFor(String(parsed.course ?? '未命名课程').trim() || '未命名课程'); }
+      const res = await importAny(parsed, { navigate: files.length === 1 });
+      if (res.ok) { imported += 1; if (!firstCid) firstCid = courseIdFor(String(parsed.course ?? '未命名课程').trim() || '未命名课程'); }
     }
     if (files.length > 1) {
       if (imported) { toast(`已导入 ${imported} 个题库文件`); }

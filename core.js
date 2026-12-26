@@ -73,6 +73,23 @@ export function normalizeBank(input) {
     questions, warnings: Array.isArray(input.warnings) ? input.warnings.map(String) : [] };
 }
 
+export const BATCH_SCHEMA = 'stxp-batch/v1';
+
+// 整门课程的多章题库合集：一键导入时按章拆开，与逐个文件导入等价。
+export function normalizeBatch(input) {
+  if (!input || input.schema !== BATCH_SCHEMA) throw new Error(`题库合集格式不正确，需为 ${BATCH_SCHEMA}`);
+  if (!Array.isArray(input.banks) || !input.banks.length) throw new Error('题库合集里没有章节');
+  if (input.banks.length > 300) throw new Error('题库合集章节太多（最多 300 章），请分批导入');
+  const banks = input.banks.map(bank => normalizeBank(bank));
+  return {
+    schema: BATCH_SCHEMA,
+    exportedAt: String(input.exportedAt ?? ''),
+    course: String(input.course ?? banks[0].course ?? '').trim(),
+    source: input.source && typeof input.source === 'object' ? input.source : {},
+    banks
+  };
+}
+
 // 作文 / 简答等主观题（essay）：网站导入时默认不收录，避免无法自动判分的题目混进闯关、随机练习和考试。
 export function splitEssayQuestions(questions = []) {
   const kept = [], skipped = [];
