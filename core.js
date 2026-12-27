@@ -57,7 +57,10 @@ export function normalizeQuestion(input, index = 0) {
 }
 
 export function normalizeBank(input) {
-  if (!input || input.schema !== SCHEMA) throw new Error(`题库格式不正确，需为 ${SCHEMA}`);
+  if (!input || input.schema !== SCHEMA) {
+    const found = input && typeof input.schema === 'string' ? input.schema : String(input?.schema ?? '无');
+    throw new Error(`题库格式不正确：文件里是「${found}」，需要 ${SCHEMA}${found === BATCH_SCHEMA ? '（整门课合集请刷新页面后再导入）' : ''}`);
+  }
   if (!Array.isArray(input.questions) || input.questions.length > 5000) throw new Error('题目列表无效或超过 5000 题');
   const seen = new Set(), questions = [];
   for (const [i, raw] of input.questions.entries()) {

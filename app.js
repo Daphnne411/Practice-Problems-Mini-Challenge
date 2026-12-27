@@ -1836,14 +1836,20 @@ fileInput.addEventListener('change', async () => {
       await importBackupFile(parsed);
       return;
     }
-    let imported = 0, firstCid = '';
+    let imported = 0, firstCid = '', lastError = '';
     for (const file of files) {
       let parsed;
       try { parsed = JSON.parse(await file.text()); } catch { toast(`${file.name} 不是有效的 JSON 文件`); continue; }
       if (/^chapter\d+$/i.test(parsed.chapter || '')) parsed.chapter = String(parsed.chapter).replace(/^chapter/i, '第') + '章';
-      const res = await importAny(parsed, { navigate: files.length === 1 });
-      if (res.ok) { imported += 1; if (!firstCid) firstCid = courseIdFor(String(parsed.course ?? '未命名课程').trim() || '未命名课程'); }
+      try {
+        const res = await importAny(parsed, { navigate: files.length === 1 });
+        if (res.ok) { imported += 1; if (!firstCid) firstCid = courseIdFor(String(parsed.course ?? '未命名课程').trim() || '未命名课程'); }
+      } catch (err) {
+        lastError = err.message || String(err);
+        toast(files.length > 1 ? `${file.name}：${lastError}` : `导入失败：${lastError}`, 6000);
+      }
     }
+    if (!imported && lastError) return;
     if (files.length > 1) {
       if (imported) { toast(`已导入 ${imported} 个题库文件`); }
       if (firstCid) navigate(`/course/${firstCid}`); else render();
